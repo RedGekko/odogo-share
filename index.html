@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="hu">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>OdoGO – érkezés</title>
+  <!--
+    OdoGO – Érkezés megosztása (Funkciólista 3.)
+    Ez az oldal a GitHub Pages-en fut. Csak olvas: a linkben lévő token alapján lekéri a Supabase
+    "share" függvénytől a várható érkezést, és félpercenként frissít. Kulcs vagy titok nincs benne.
+  -->
+  <style>
+    :root {
+      --bg: #0B1220; --surface: #111A2E; --border: #26334F;
+      --text: #F1F5F9; --muted: #94A3B8; --accent: #2EE6A6; --danger: #F87171;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; background: var(--bg); color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    main { max-width: 480px; margin: 0 auto; padding: 32px 16px 48px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 20px; }
+    .logo { width: 36px; height: 36px; border-radius: 9px; background: var(--surface);
+      display: grid; place-items: center; border: 1px solid var(--border); }
+    .card { margin-top: 24px; padding: 24px; border-radius: 18px; background: var(--surface);
+      border: 1px solid var(--border); }
+    .label { color: var(--muted); font-size: 14px; }
+    .dest { font-size: 20px; font-weight: 700; margin: 4px 0 20px; overflow-wrap: anywhere; }
+    .eta { font-size: 56px; font-weight: 800; color: var(--accent); line-height: 1; }
+    .eta-sub { margin-top: 8px; font-size: 18px; }
+    .status { margin-top: 20px; font-size: 15px; color: var(--muted); }
+    .arrived .eta { font-size: 36px; }
+    .error { color: var(--danger); }
+    footer { margin-top: 24px; font-size: 12px; color: var(--muted); text-align: center; }
+  </style>
+</head>
+<body>
+<main>
+  <div class="brand">
+    <div class="logo" aria-hidden="true">
+      <svg width="22" height="22" viewBox="0 0 100 100"><path d="M50 14 A36 36 0 1 0 86 52" fill="none" stroke="#2EE6A6" stroke-width="14" stroke-linecap="round"/><path d="M86 22 L100 50 L72 50 Z" fill="#2EE6A6"/><circle cx="50" cy="50" r="9" fill="#F1F5F9"/></svg>
+    </div>
+    OdoGO
+  </div>
+
+  <section class="card" id="card" aria-live="polite">
+    <div class="label" id="label">Betöltés…</div>
+    <div class="dest" id="dest"></div>
+    <div class="eta" id="eta"></div>
+    <div class="eta-sub" id="eta-sub"></div>
+    <div class="status" id="status"></div>
+  </section>
+
+  <footer>Az oldal félpercenként magától frissül. A megosztó helyzetét nem mutatjuk, csak az érkezési időt.</footer>
+</main>
+
+<script>
+  (function () {
+    var API = 'https://hiljjkdhfarutoryfmqn.supabase.co/functions/v1/share';
+    var REFRESH_MS = 30000;
+    var token = new URLSearchParams(location.search).get('t') || '';
+    var el = function (id) { return document.getElementById(id); };
+    var last = null;
+    var timer = null;
+
+    function pad(n) { return n < 10 ? '0' + n : String(n); }
+    function clock(date) { return pad(date.getHours()) + ':' + pad(date.getMinutes()); }
+    function minutesText(seconds) {
+      var m = Math.max(0, Math.round(seconds / 60));
+      if (m < 1) return 'kevesebb mint 1 perc múlva';
+      var h = Math.floor(m / 60), r = m % 60;
+      if (h === 0) return 'kb. ' + r + ' perc múlva';
+      return 'kb. ' + h + ' óra ' + (r ? r + ' perc ' : '') + 'múlva';
+    }
+
+    function showError(text) {
+      el('label').textContent = '';
+      el('dest').textContent = '';
+      el('eta').textContent = '';
+      el('eta-sub').textContent = '';
+      el('status').innerHTML = '';
+      var p = document.createElement('div');
+      p.className = 'error';
+      p.textContent = text;
+      el('status').appendChild(p);
+    }
+
+    function render() {
+      if (!last) return;
+      var card = el('card');
+      var eta = new Date(last.eta);
+      el('dest').textContent = last.destinationName;
+      card.classList.toggle('arrived', last.status === 'arrived');
+      if (last.status === 'arrived') {
+        el('label').textContent = 'Megérkezett ide:';
+        el('eta').textContent = 'Megérkezett ✓';
+        el('eta-sub').textContent = '';
+      } else if (last.status === 'ended') {
+        el('label').textContent = 'Úti cél:';
+        el('eta').textContent = '–';
+        el('eta-sub').textContent = 'A megosztás véget ért.';
+      } else {
+        el('label').textContent = 'Úton van ide:';
+        el('eta').textContent = clock(eta);
+        el('eta-sub').textContent = 'Várható érkezés, ' + minutesText((eta.getTime() - Date.now()) / 1000);
+      }
+      el('status').textContent = 'Frissítve: ' + clock(new Date(last.updatedAt));
+    }
+
+    function load() {
+      if (!/^[0-9a-f]{24}$/.test(token)) {
+        showError('Hibás vagy hiányos link.');
+        return;
+      }
+      fetch(API + '?t=' + encodeURIComponent(token), { cache: 'no-store' })
+        .then(function (res) {
+          if (res.status === 404) throw new Error('Ez a megosztás nem található.');
+          if (res.status === 410) throw new Error('Ez a megosztás lejárt.');
+          if (!res.ok) throw new Error('Most nem érhető el az adat, kicsit később újrapróbálom.');
+          return res.json();
+        })
+        .then(function (data) {
+          last = data;
+          render();
+          if (data.status === 'driving') timer = setTimeout(load, REFRESH_MS);
+        })
+        .catch(function (error) {
+          showError(error.message);
+          if (/újrapróbálom/.test(error.message)) timer = setTimeout(load, REFRESH_MS);
+        });
+    }
+
+    // A „kb. X perc múlva” szöveg percenként frissül két lekérés között is.
+    setInterval(render, 60000);
+    load();
+  })();
+</script>
+</body>
+</html>
